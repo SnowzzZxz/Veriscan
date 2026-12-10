@@ -1,74 +1,114 @@
-module.exports = async function handler(req, res) {
-  // Proteção básica
+const CLIENT_ID     = 'zpk_541f4b2f71855fb26e1201a7';
+const CLIENT_SECRET = 'zsk_87b13fb23ba5eed5d6d9f0f9e6153d20dfeac10e24a66dd6';
+
+const BASE_URLS = [
+  'https://zpayapi.app/api/v2',
+  'https://zpaysolution.com/api/v1',
+];
+
+async function tentarCriarPix(baseUrl, body) {
+  const resp = await fetch(`${baseUrl}/payments`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'client-id': CLIENT_ID,
+      'client-secret': CLIENT_SECRET,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const text = await resp.text();
+  let data;
+  try { data = JSON.parse(text); } catch (e) { data = { raw: text }; }
+
+  return { ok: resp.ok, status: resp.status, data };
+}
+
+export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') {
-    return res.status(405).json({ success: false, error: 'Método não permitido' });
+    return res.status(405).json({ success: false, message: 'Método não permitido' });
   }
 
   try {
-    // Garante que o body existe
-    const body = req.body || {};
-    const { valor, descricao, nome_cliente } = body;
+    const { valor, nome_cliente, itens } = req.body || {};
+    const valorFinal = Number(valor);
 
-    // ⚠️ SUA CHAVE AQUI (revogar depois!)
-    const VULCANO_KEY = 'vk_live_eIUOX9_lJGBGrKaEkC9D1qF6JO3agLeE';
-    const BASE_URL = 'https://api.vulcanopayments.com/v1';
-
-    if (!valor) {
-       return res.status(400).json({ success: false, error: 'Valor não enviado' });
+    if (!valorFinal || valorFinal < 2) {
+      return res.status(400).json({ success: false, message: 'Valor mínimo R$ 2,00' });
+    }
+    if (valorFinal > 2000) {
+      return res.status(400).json({ success: false, message: 'Valor máximo R$ 2.000,00' });
     }
 
-    const valorEmCentavos = Math.round(parseFloat(valor) * 100);
+    const body = {
+      amount: valorFinal,
+      payerName: nome_cliente || 'Cliente',
+      description: itens ? `Compra Zyntax - ${itens}` : 'Compra Zyntax',
+    };
 
-    // Usando fetch (nativo do Node 18+ na Vercel)
-    const response = await fetch(`${BASE_URL}/charges`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${VULCANO_KEY}`
-      },
-      body: JSON.stringify({
-        amount: valorEmCentavos,
-        description: descricao || 'Acesso Completo - Veriscan',
-        customer: { name: nome_cliente || 'Cliente' },
-        metadata: { produto: 'acesso_vip' }
-      })
-    });
+    let resultado = null;
+    let ultimoErro = null;
 
-    const data = await response.json();
+    for (const baseUrl of BASE_URLS) {
+      try {
+        console.log('Tentando:', baseUrl);
+        const r = await tentarCriarPix(baseUrl, body);
 
-    if (!response.ok) {
-      console.error('❌ Erro VulcanoPay:', data);
-      return res.status(response.status).json({
+        if (r.ok) {
+          resultado = r.data;
+          console.log('✅ Sucesso em:', baseUrl, '| Resposta:', JSON.stringify(r.data));
+          break;
+        } else {
+          console.warn('❌ Falhou em:', baseUrl, '| Status:', r.status, '| Erro:', JSON.stringify(r.data));
+          ultimoErro = r.data?.error || r.data?.message || `Status ${r.status}`;
+          if (r.status === 401) break;
+        }
+      } catch (e) {
+        console.warn('❌ Erro de rede em:', baseUrl, '|', e.message);
+        ultimoErro = e.message;
+      }
+    }
+
+    if (!resultado) {
+      return res.status(500).json({
         success: false,
-        error: data.error?.message || data.message || 'Erro na VulcanoPay'
+        message: ultimoErro || 'Erro ao criar Pix em todas as bases',
       });
     }
 
-    // Mapeamento blindado pra não dar undefined
-    const paymentId = data.id || data.charge_id || data.transaction_id || 'sem-id';
-    const codigoPix = data.pix?.copy_paste || data.pix?.pix_code || data.pix?.emv || data.copy_paste || null;
-    const qrCode = data.pix?.qr_code || data.pix?.qrCode || data.qr_code || null;
+    const paymentId  = resultado.paymentId || resultado.id;
+    const pixCode    = resultado.copyPaste || '';
+    let   qrCodeImg  = resultado.qrCodeBase64 || resultado.qrcodeUrl || '';
 
+    if (!qrCodeImg && pixCode) {
+      qrCodeImg = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(pixCode)}`;
+    }
+
+    // 👇 AQUI A MÁGICA: Retorna nos 2 formatos (o novo e o antigo)
     return res.status(200).json({
       success: true,
+      transactionId: paymentId,
+      pixCode: pixCode,
+      qrCode: qrCodeImg,
+      // Compatibilidade com o checkout novo que espera json.pix
       pix: {
-        qrCode: qrCode,
-        codigoCopiaCola: codigoPix || paymentId
+        codigoCopiaCola: pixCode,
+        qrCode: qrCodeImg
       },
-      transactionId: paymentId
+      total: valorFinal,
+      status: resultado.status || 'pending',
     });
 
   } catch (error) {
-    console.error('❌ Erro fatal no servidor:', error);
-    // Mesmo se der crash, devolve JSON pra não quebrar o HTML
+    console.error('Erro geral:', error.message);
     return res.status(500).json({
       success: false,
-      error: 'Erro interno: ' + error.message
+      error: error.message || 'Erro ao gerar Pix',
     });
   }
-};
+}
