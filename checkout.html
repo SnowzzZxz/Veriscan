@@ -14,7 +14,7 @@
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Checkout | Zyntax</title>
+<title>Checkout | alicevipz</title>
 <link rel="icon" href="https://i.imgur.com/Z4JMSp7.png">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -470,7 +470,7 @@
         const resp = await fetch('/api/criar-pix', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ valor: BASE_AMOUNT / 100, descricao: 'Acesso Completo - Zyntax' + (alvo ? ` @${alvo}` : ''), nome_cliente: fd.get('customer_name') || 'Cliente' })
+          body: JSON.stringify({ valor: BASE_AMOUNT / 100, descricao: 'Acesso Completo - alicevipz' + (alvo ? ` @${alvo}` : ''), nome_cliente: fd.get('customer_name') || 'Cliente' })
         });
         const json = await resp.json();
         if (!json.success) {
@@ -479,11 +479,10 @@
           return;
         }
 
-        // A Z.PAY devolve em json.pix.codigoCopiaCola e json.pix.qrCode (ou json.pixCode / json.qrCode)
+        // 👇 Compatibilidade com a Z.PAY
         let codigo = json.pix?.codigoCopiaCola || json.pixCode || '';
         let qrCode  = json.pix?.qrCode || json.qrCode || json.qrCodeImage || '';
 
-        // Se o QR não vier como base64, gera com o qrserver
         if (!qrCode || (!qrCode.startsWith('data:image') && !qrCode.startsWith('http'))) {
           qrCode = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(codigo)}`;
         }
