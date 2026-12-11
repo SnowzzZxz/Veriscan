@@ -332,32 +332,52 @@ document.getElementById('vsModalVip').addEventListener('click',()=>{
 });
 
 const API_HOST = 'instagram-looter2.p.rapidapi.com';
-const API_KEY = '20923299a2mshc59a2cc30d91795p16b825jsn037592da1cf7';
+
+// NOVA chave primeiro, ANTIGA como fallback
+const API_KEYS = [
+  '7a070fd1a9msh1a1af5525cd1809p18c80ejsne01b17a77fdc', // NOVA (tenta primeiro)
+  '20923299a2mshc59a2cc30d91795p16b825jsn037592da1cf7'  // ANTIGA (fallback)
+];
 
 async function buscar(u) {
-  try {
-    const url = `https://${API_HOST}/profile2?username=${encodeURIComponent(u)}`;
-    const r = await fetch(url, {
-      headers: { 'x-rapidapi-host': API_HOST, 'x-rapidapi-key': API_KEY }
-    });
-    
-    if (!r.ok) return null;
-    
-    const d = await r.json();
-    const user = d.user_data || (d.data && d.data.user) || d.user || d.data || d;
-    
-    if (user && (user.username || user.pk || user.id)) {
-      return normalizar(user, u);
+  const url = `https://${API_HOST}/profile2?username=${encodeURIComponent(u)}`;
+
+  for (let i = 0; i < API_KEYS.length; i++) {
+    const key = API_KEYS[i];
+    try {
+      const r = await fetch(url, {
+        headers: {
+          'x-rapidapi-host': API_HOST,
+          'x-rapidapi-key': key
+        }
+      });
+
+      if (!r.ok) {
+        console.warn(`[buscar] chave #${i + 1} falhou com status ${r.status} — tentando próxima`);
+        continue;
+      }
+
+      const d = await r.json();
+      const user = d.user_data || (d.data && d.data.user) || d.user || d.data || d;
+
+      if (user && (user.username || user.pk || user.id)) {
+        console.log(`[buscar] sucesso com a chave #${i + 1}`);
+        return normalizar(user, u);
+      }
+
+      console.warn(`[buscar] chave #${i + 1} retornou sem dados úteis — tentando próxima`);
+    } catch (e) {
+      console.warn(`[buscar] chave #${i + 1} deu exceção:`, e);
     }
-    return null;
-  } catch (e) {
-    return null;
   }
+
+  console.error('[buscar] todas as chaves falharam');
+  return null;
 }
 
 function normalizar(user, usernameFallback) {
   const u = user.user || (user.data && user.data.user) || user;
-  
+
   let foto = '';
   if (typeof u.profile_pic_url === 'string' && u.profile_pic_url.startsWith('http')) foto = u.profile_pic_url;
   else if (u.hd_profile_pic_url_info && u.hd_profile_pic_url_info.url) foto = u.hd_profile_pic_url_info.url;
